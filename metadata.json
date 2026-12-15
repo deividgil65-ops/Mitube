@@ -1,0 +1,6 @@
+{
+  "name": "mitube",
+  "description": "Estudio Pro de creación de video y plataforma anti-copia con marca de agua dinámica, escáner de originalidad con IA y sello temporal SHA-256.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

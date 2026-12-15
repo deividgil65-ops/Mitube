@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">mitube</string>
+    <string name="brand_tagline">Estudio Pro &amp; Escudo de Autoría</string>
+    <string name="auth_headline">Crea sin límites.\nPublica sin copias.</string>
+    <string name="auth_subtitle">Edición cinematográfica con Media3, marca de agua dinámica, escáner previo de originalidad con IA y sello temporal SHA-256.</string>
+    <string name="auth_google_button">Continuar con Google</string>
+    <string name="auth_signing_in">Autenticando creador...</string>
+    <string name="nav_feed">Feed</string>
+    <string name="nav_studio">Estudio Pro</string>
+    <string name="nav_channel">Mi Canal</string>
+    <string name="feed_search_hint">Buscar videos, canales o sello...</string>
+    <string name="feed_empty_title">Aún no hay videos protegidos</string>
+    <string name="feed_empty_subtitle">Abre Estudio Pro para editar tu primer video, escanear su originalidad y sellarlo con SHA-256.</string>
+    <string name="studio_title">Estudio Pro</string>
+    <string name="studio_import_video">Importar Video</string>
+    <string name="studio_record_video">Grabar Toma</string>
+    <string name="studio_export_pro">Exportar con Marca de Agua</string>
+    <string name="studio_scan_publish">Escanear y Publicar</string>
+    <string name="watch_download_locked">Descarga y captura bloqueadas (FLAG_SECURE)</string>
+    <string name="watch_certificate_button">Ver Sello Temporal</string>
+    <string name="channel_sign_out">Cerrar sesión</string>
+</resources>

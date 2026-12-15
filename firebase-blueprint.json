@@ -1,0 +1,128 @@
+{
+  "entities": {
+    "ChannelProfile": {
+      "title": "ChannelProfile",
+      "description": "Creator channel configuration and stats stored per authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of channel owner" },
+        "displayName": { "type": "string", "description": "Channel display name (1-60 chars)" },
+        "handle": { "type": "string", "description": "Unique creator handle starting with @ (2-35 chars)" },
+        "bio": { "type": "string", "description": "Short channel bio (0-240 chars)" },
+        "defaultLicense": { "type": "string", "enum": ["MITUBE_ORIGINAL", "CC_BY_NC_ND", "COMMERCIAL_PRO"] },
+        "protectedVideosCount": { "type": "integer", "description": "Count of published sealed videos" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "handle", "bio", "defaultLicense", "protectedVideosCount", "createdAt", "updatedAt"]
+    },
+    "StudioProject": {
+      "title": "StudioProject",
+      "description": "Editable video studio project draft with trim, color grading, and dynamic watermark config.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string", "enum": ["CINE", "TUTORIAL", "MUSICA", "ARTE_IA", "TECH", "VLOG"] },
+        "sourceUri": { "type": "string" },
+        "exportedUri": { "type": "string" },
+        "durationMs": { "type": "integer" },
+        "trimStartMs": { "type": "integer" },
+        "trimEndMs": { "type": "integer" },
+        "colorFilter": { "type": "string", "enum": ["NATURAL", "CYAN_NOIR", "AMBER_GOLD", "HIGH_CONTRAST"] },
+        "audioMuted": { "type": "boolean" },
+        "watermarkText": { "type": "string" },
+        "watermarkMode": { "type": "string", "enum": ["ORBITAL", "CORNER_BR", "CENTER_GHOST"] },
+        "watermarkOpacity": { "type": "number" },
+        "licenseType": { "type": "string", "enum": ["MITUBE_ORIGINAL", "CC_BY_NC_ND", "COMMERCIAL_PRO"] },
+        "audioSourceNote": { "type": "string" },
+        "projectStatus": { "type": "string", "enum": ["DRAFT", "EXPORTED", "PUBLISHED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "title", "description", "category", "sourceUri", "exportedUri",
+        "durationMs", "trimStartMs", "trimEndMs", "colorFilter", "audioMuted",
+        "watermarkText", "watermarkMode", "watermarkOpacity", "licenseType",
+        "audioSourceNote", "projectStatus", "createdAt", "updatedAt"
+      ]
+    },
+    "PublishedVideo": {
+      "title": "PublishedVideo",
+      "description": "Published mitube feed video protected by dynamic watermark, download lock, originality scan, and SHA-256 timestamp seal.",
+      "type": "object",
+      "properties": {
+        "creatorId": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "creatorHandle": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string", "enum": ["CINE", "TUTORIAL", "MUSICA", "ARTE_IA", "TECH", "VLOG"] },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "playbackUri": { "type": "string" },
+        "durationMs": { "type": "integer" },
+        "colorFilter": { "type": "string", "enum": ["NATURAL", "CYAN_NOIR", "AMBER_GOLD", "HIGH_CONTRAST"] },
+        "watermarkText": { "type": "string" },
+        "watermarkMode": { "type": "string", "enum": ["ORBITAL", "CORNER_BR", "CENTER_GHOST"] },
+        "watermarkOpacity": { "type": "number" },
+        "licenseType": { "type": "string", "enum": ["MITUBE_ORIGINAL", "CC_BY_NC_ND", "COMMERCIAL_PRO"] },
+        "downloadLocked": { "type": "boolean" },
+        "sha256Seal": { "type": "string" },
+        "certificateId": { "type": "string" },
+        "originalityScore": { "type": "integer" },
+        "scanSummary": { "type": "string" },
+        "likesCount": { "type": "integer" },
+        "viewsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "creatorId", "creatorName", "creatorHandle", "title", "description",
+        "category", "visibility", "playbackUri", "durationMs", "colorFilter",
+        "watermarkText", "watermarkMode", "watermarkOpacity", "licenseType",
+        "downloadLocked", "sha256Seal", "certificateId", "originalityScore",
+        "scanSummary", "likesCount", "viewsCount", "createdAt", "updatedAt"
+      ]
+    },
+    "CopyrightCertificate": {
+      "title": "CopyrightCertificate",
+      "description": "Immutable cryptographic timestamp seal certifying video authorship.",
+      "type": "object",
+      "properties": {
+        "videoId": { "type": "string" },
+        "creatorId": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "videoTitle": { "type": "string" },
+        "sha256Seal": { "type": "string" },
+        "licenseType": { "type": "string", "enum": ["MITUBE_ORIGINAL", "CC_BY_NC_ND", "COMMERCIAL_PRO"] },
+        "originalityScore": { "type": "integer" },
+        "scanSummary": { "type": "string" },
+        "downloadLocked": { "type": "boolean" },
+        "issuedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "videoId", "creatorId", "creatorName", "videoTitle", "sha256Seal",
+        "licenseType", "originalityScore", "scanSummary", "downloadLocked", "issuedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/channels/{userId}": {
+      "schema": { "$ref": "#/entities/ChannelProfile" },
+      "description": "Private creator channel settings and statistics owned by userId."
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/StudioProject" },
+      "description": "Creator studio project drafts scoped strictly to userId."
+    },
+    "/videos/{videoId}": {
+      "schema": { "$ref": "#/entities/PublishedVideo" },
+      "description": "Published mitube feed videos with copyright seal and download lock."
+    },
+    "/certificates/{certificateId}": {
+      "schema": { "$ref": "#/entities/CopyrightCertificate" },
+      "description": "Immutable cryptographic proof-of-origin certificates."
+    }
+  }
+}

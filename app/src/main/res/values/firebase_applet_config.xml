@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-mitube-10db63d2-ff90-43be-a470-7d7f04e45194</string>
+    <string name="recaptcha_site_key" translatable="false">6LcIk0cuAAAAAPZN7UtG_5gwA1j3bmGJxpqlTVMJ</string>
+</resources>
