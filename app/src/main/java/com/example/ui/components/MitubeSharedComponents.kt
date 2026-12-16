@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +62,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -72,14 +75,18 @@ import com.example.model.ColorFilterPreset
 import com.example.model.CopyrightCertificate
 import com.example.model.LicenseType
 import com.example.model.UiState
+import com.example.model.VerifiedBadge
 import com.example.model.WatermarkMode
+import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.SpecialYellowBadge
 import com.example.ui.theme.StudioAmber
 import com.example.ui.theme.StudioObsidian
 import com.example.ui.theme.StudioOutline
 import com.example.ui.theme.StudioSurface
 import com.example.ui.theme.StudioSurfaceElevated
+import com.example.ui.theme.VerifiedBlue
 import com.example.ui.theme.VerifiedEmerald
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -126,6 +133,69 @@ fun ShieldBadgePill(
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+}
+
+@Composable
+fun VerifiedBadgeIcon(
+    badge: VerifiedBadge,
+    showLabel: Boolean = false,
+    iconSize: Dp = 16.dp,
+    modifier: Modifier = Modifier
+) {
+    if (badge == VerifiedBadge.NONE) return
+
+    val tint = when (badge) {
+        VerifiedBadge.GOLD -> SpecialYellowBadge
+        VerifiedBadge.BLUE -> VerifiedBlue
+        VerifiedBadge.NONE -> return
+    }
+    val description = when (badge) {
+        VerifiedBadge.GOLD -> "Insignia especial amarilla"
+        VerifiedBadge.BLUE -> "Insignia de verificado azul"
+        VerifiedBadge.NONE -> ""
+    }
+    val shortLabel = when (badge) {
+        VerifiedBadge.GOLD -> "ESPECIAL"
+        VerifiedBadge.BLUE -> "VERIFICADO"
+        VerifiedBadge.NONE -> ""
+    }
+
+    if (showLabel) {
+        Surface(
+            modifier = modifier.testTag("verified_badge_${badge.name.lowercase()}"),
+            color = tint.copy(alpha = 0.16f),
+            shape = RoundedCornerShape(50),
+            border = BorderStroke(1.dp, tint.copy(alpha = 0.6f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Verified,
+                    contentDescription = description,
+                    tint = tint,
+                    modifier = Modifier.size(iconSize)
+                )
+                Text(
+                    text = shortLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = tint,
+                    maxLines = 1
+                )
+            }
+        }
+    } else {
+        Icon(
+            imageVector = Icons.Filled.Verified,
+            contentDescription = description,
+            tint = tint,
+            modifier = modifier
+                .size(iconSize)
+                .testTag("verified_badge_${badge.name.lowercase()}")
+        )
     }
 }
 
@@ -559,4 +629,43 @@ private fun CertificateFieldRow(label: String, value: String) {
             overflow = TextOverflow.Ellipsis
         )
     }
+}
+
+@Composable
+fun ConfirmDeleteDialog(
+    title: String,
+    message: String,
+    confirmLabel: String = "Eliminar",
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudioSurface,
+        title = { Text(text = title, style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AlertCrimson,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier.testTag("confirm_delete_button")
+            ) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
 }

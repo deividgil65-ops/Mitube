@@ -12,6 +12,12 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isSuperAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email == 'deividgil65@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -40,12 +46,17 @@ service cloud.firestore {
       return mode in ['ORBITAL', 'CORNER_BR', 'CENTER_GHOST'];
     }
 
+    function isValidVerifiedBadge(badge) {
+      return badge in ['NONE', 'BLUE', 'GOLD'];
+    }
+
     function isValidChannelProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
              data.handle is string && data.handle.size() >= 2 && data.handle.size() <= 35 &&
              data.bio is string && data.bio.size() <= 240 &&
              isValidLicense(data.defaultLicense) &&
+             isValidVerifiedBadge(data.verifiedBadge) &&
              data.protectedVideosCount is int && data.protectedVideosCount >= 0 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -77,6 +88,7 @@ service cloud.firestore {
       return data.creatorId is string && data.creatorId.size() >= 1 && data.creatorId.size() <= 128 &&
              data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 60 &&
              data.creatorHandle is string && data.creatorHandle.size() >= 2 && data.creatorHandle.size() <= 35 &&
+             isValidVerifiedBadge(data.creatorBadge) &&
              data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
              data.description is string && data.description.size() <= 600 &&
              isValidCategory(data.category) &&
@@ -112,10 +124,20 @@ service cloud.firestore {
              data.issuedAt is timestamp && data.issuedAt <= request.time;
     }
 
-    // --- COLLECTION 1: CHANNELS (Owner-Scoped) ---
+    function isValidVideoComment(data) {
+      return isValidId(data.videoId) &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+             data.authorHandle is string && data.authorHandle.size() >= 2 && data.authorHandle.size() <= 35 &&
+             isValidVerifiedBadge(data.authorBadge) &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- COLLECTION 1: CHANNELS (Owner-Scoped + SuperAdmin Badge Authority) ---
     match /channels/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
-      allow list: if isSignedIn() && request.auth.uid == userId;
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isSuperAdmin());
+      allow list: if isSuperAdmin();
 
       allow create: if isSignedIn() &&
                        isValidId(userId) &&
@@ -123,23 +145,42 @@ service cloud.firestore {
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll([
                          'userId', 'displayName', 'handle', 'bio',
-                         'defaultLicense', 'protectedVideosCount', 'createdAt', 'updatedAt'
+                         'defaultLicense', 'verifiedBadge', 'protectedVideosCount', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
                          'userId', 'displayName', 'handle', 'bio',
-                         'defaultLicense', 'protectedVideosCount', 'createdAt', 'updatedAt'
+                         'defaultLicense', 'verifiedBadge', 'protectedVideosCount', 'createdAt', 'updatedAt'
                        ]) &&
-                       isValidChannelProfile(incoming());
+                       isValidChannelProfile(incoming()) &&
+                       (
+                         (isSuperAdmin() && incoming().verifiedBadge == 'GOLD') ||
+                         (!isSuperAdmin() && incoming().verifiedBadge == 'NONE')
+                       );
 
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
-                       request.auth.uid == userId &&
                        isValidChannelProfile(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly([
-                         'displayName', 'handle', 'bio', 'defaultLicense', 'protectedVideosCount', 'updatedAt'
-                       ]);
+                       (
+                         // Action 1: Owner edits own channel info (cannot alter verifiedBadge)
+                         (
+                           request.auth.uid == userId &&
+                           incoming().verifiedBadge == existing().verifiedBadge &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'displayName', 'handle', 'bio', 'defaultLicense', 'protectedVideosCount', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 2: SuperAdmin (deividgil65@gmail.com) assigns GOLD (self) or BLUE/NONE (others)
+                         (
+                           isSuperAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['verifiedBadge', 'updatedAt']) &&
+                           (
+                             (userId == request.auth.uid && incoming().verifiedBadge == 'GOLD') ||
+                             (userId != request.auth.uid && incoming().verifiedBadge in ['NONE', 'BLUE'])
+                           )
+                         )
+                       );
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
     }
@@ -185,29 +226,36 @@ service cloud.firestore {
     match /videos/{videoId} {
       allow get: if isSignedIn() &&
                     isValidId(videoId) &&
-                    (existing().visibility == 'PUBLIC' || existing().creatorId == request.auth.uid);
+                    (existing().visibility == 'PUBLIC' || existing().creatorId == request.auth.uid || isSuperAdmin());
 
       allow list: if isSignedIn() &&
-                     (resource.data.visibility == 'PUBLIC' || resource.data.creatorId == request.auth.uid);
+                     (resource.data.visibility == 'PUBLIC' || resource.data.creatorId == request.auth.uid || isSuperAdmin());
 
       allow create: if isSignedIn() &&
                        isValidId(videoId) &&
                        incoming().creatorId == request.auth.uid &&
                        incoming().keys().hasAll([
-                         'creatorId', 'creatorName', 'creatorHandle', 'title', 'description',
+                         'creatorId', 'creatorName', 'creatorHandle', 'creatorBadge', 'title', 'description',
                          'category', 'visibility', 'playbackUri', 'durationMs', 'colorFilter',
                          'watermarkText', 'watermarkMode', 'watermarkOpacity', 'licenseType',
                          'downloadLocked', 'sha256Seal', 'certificateId', 'originalityScore',
                          'scanSummary', 'likesCount', 'viewsCount', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'creatorId', 'creatorName', 'creatorHandle', 'title', 'description',
+                         'creatorId', 'creatorName', 'creatorHandle', 'creatorBadge', 'title', 'description',
                          'category', 'visibility', 'playbackUri', 'durationMs', 'colorFilter',
                          'watermarkText', 'watermarkMode', 'watermarkOpacity', 'licenseType',
                          'downloadLocked', 'sha256Seal', 'certificateId', 'originalityScore',
                          'scanSummary', 'likesCount', 'viewsCount', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidPublishedVideo(incoming()) &&
+                       (
+                         (isSuperAdmin() && incoming().creatorBadge == 'GOLD') ||
+                         (exists(/databases/$(database)/documents/channels/$(request.auth.uid)) &&
+                          incoming().creatorBadge == get(/databases/$(database)/documents/channels/$(request.auth.uid)).data.verifiedBadge) ||
+                         (!exists(/databases/$(database)/documents/channels/$(request.auth.uid)) &&
+                          incoming().creatorBadge == 'NONE')
+                       ) &&
                        existsAfter(/databases/$(database)/documents/certificates/$(incoming().certificateId));
 
       allow update: if isSignedIn() &&
@@ -219,9 +267,10 @@ service cloud.firestore {
                        incoming().certificateId == existing().certificateId &&
                        incoming().downloadLocked == existing().downloadLocked &&
                        (
-                         // Action 1: Creator updates metadata or visibility
+                         // Action 1: Creator updates metadata or visibility (cannot forge creatorBadge)
                          (
                            existing().creatorId == request.auth.uid &&
+                           incoming().creatorBadge == existing().creatorBadge &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'title', 'description', 'category', 'visibility', 'licenseType', 'updatedAt'
                            ])
@@ -229,13 +278,85 @@ service cloud.firestore {
                          // Action 2: Viewer increments likesCount or viewsCount by +1
                          (
                            existing().visibility == 'PUBLIC' &&
+                           incoming().creatorBadge == existing().creatorBadge &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'viewsCount', 'updatedAt']) &&
                            (incoming().likesCount == existing().likesCount || incoming().likesCount == existing().likesCount + 1) &&
                            (incoming().viewsCount == existing().viewsCount || incoming().viewsCount == existing().viewsCount + 1)
+                         ) ||
+                         // Action 3: SuperAdmin (deividgil65@gmail.com) syncs verified creatorBadge
+                         (
+                           isSuperAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['creatorBadge', 'updatedAt']) &&
+                           (
+                             (existing().creatorId == request.auth.uid && incoming().creatorBadge == 'GOLD') ||
+                             (existing().creatorId != request.auth.uid && incoming().creatorBadge in ['NONE', 'BLUE'])
+                           )
                          )
                        );
 
-      allow delete: if isSignedIn() && isValidId(videoId) && existing().creatorId == request.auth.uid;
+      allow delete: if isSignedIn() &&
+                       isValidId(videoId) &&
+                       (existing().creatorId == request.auth.uid || isSuperAdmin());
+
+      // --- SUBCOLLECTION: VIDEO COMMENTS (Author, Video Creator, or SuperAdmin delete) ---
+      match /comments/{commentId} {
+        allow get: if isSignedIn() &&
+                      isValidId(videoId) &&
+                      isValidId(commentId) &&
+                      exists(/databases/$(database)/documents/videos/$(videoId)) &&
+                      (
+                        get(/databases/$(database)/documents/videos/$(videoId)).data.visibility == 'PUBLIC' ||
+                        get(/databases/$(database)/documents/videos/$(videoId)).data.creatorId == request.auth.uid ||
+                        isSuperAdmin()
+                      );
+
+        allow list: if isSignedIn() &&
+                       isValidId(videoId) &&
+                       exists(/databases/$(database)/documents/videos/$(videoId)) &&
+                       (
+                         get(/databases/$(database)/documents/videos/$(videoId)).data.visibility == 'PUBLIC' ||
+                         get(/databases/$(database)/documents/videos/$(videoId)).data.creatorId == request.auth.uid ||
+                         isSuperAdmin()
+                       );
+
+        allow create: if isSignedIn() &&
+                         isValidId(videoId) &&
+                         isValidId(commentId) &&
+                         exists(/databases/$(database)/documents/videos/$(videoId)) &&
+                         (
+                           get(/databases/$(database)/documents/videos/$(videoId)).data.visibility == 'PUBLIC' ||
+                           get(/databases/$(database)/documents/videos/$(videoId)).data.creatorId == request.auth.uid ||
+                           isSuperAdmin()
+                         ) &&
+                         incoming().videoId == videoId &&
+                         incoming().authorId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'videoId', 'authorId', 'authorName', 'authorHandle', 'authorBadge', 'text', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'videoId', 'authorId', 'authorName', 'authorHandle', 'authorBadge', 'text', 'createdAt'
+                         ]) &&
+                         isValidVideoComment(incoming()) &&
+                         (
+                           (isSuperAdmin() && incoming().authorBadge == 'GOLD') ||
+                           (exists(/databases/$(database)/documents/channels/$(request.auth.uid)) &&
+                            incoming().authorBadge == get(/databases/$(database)/documents/channels/$(request.auth.uid)).data.verifiedBadge) ||
+                           (!exists(/databases/$(database)/documents/channels/$(request.auth.uid)) &&
+                            incoming().authorBadge == 'NONE')
+                         );
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+                         isValidId(videoId) &&
+                         isValidId(commentId) &&
+                         (
+                           existing().authorId == request.auth.uid ||
+                           (exists(/databases/$(database)/documents/videos/$(videoId)) &&
+                            get(/databases/$(database)/documents/videos/$(videoId)).data.creatorId == request.auth.uid) ||
+                           isSuperAdmin()
+                         );
+      }
     }
 
     // --- COLLECTION 4: IMMUTABLE COPYRIGHT CERTIFICATES ---

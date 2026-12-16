@@ -28,6 +28,10 @@ val VerifiedEmerald = Color(0xFF10B981)
 val VerifiedEmeraldContainer = Color(0xFF063827)
 val OnVerifiedEmerald = Color(0xFF002116)
 
+// Creator Verified Badges (Admin-managed)
+val VerifiedBlue = Color(0xFF2196F3)
+val SpecialYellowBadge = Color(0xFFFFD600)
+
 // Error / Copyright Risk Alert: Crimson
 val AlertCrimson = Color(0xFFFF4D6D)
 val AlertCrimsonContainer = Color(0xFF470817)

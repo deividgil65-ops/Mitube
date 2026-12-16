@@ -18,6 +18,7 @@ import com.example.model.PublishedVideo
 import com.example.model.StudioProject
 import com.example.model.UiState
 import com.example.model.VideoCategory
+import com.example.model.VideoComment
 import com.example.model.VideoVisibility
 import com.example.model.WatermarkMode
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -48,7 +49,8 @@ private fun unwrapFirestoreError(error: Throwable, fallbackMessage: String): Str
 
 class FeedViewModel(
     private val repository: MitubeRepository,
-    private val currentUserId: String
+    private val currentUserId: String,
+    val isVerifiedAdmin: Boolean = false
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -56,6 +58,9 @@ class FeedViewModel(
 
     private val _selectedCategory = MutableStateFlow<VideoCategory?>(null)
     val selectedCategory: StateFlow<VideoCategory?> = _selectedCategory.asStateFlow()
+
+    private val _actionMessage = MutableStateFlow<String?>(null)
+    val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
 
     private val rawFeed: StateFlow<UiState<List<PublishedVideo>>> = repository.observePublicFeed()
         .map<List<PublishedVideo>, UiState<List<PublishedVideo>>> { UiState.Success(it) }
@@ -95,10 +100,22 @@ class FeedViewModel(
         _selectedCategory.value = category
     }
 
-    fun ensureChannel(displayName: String, handle: String) {
+    fun ensureChannel(displayName: String, handle: String, isVerifiedAdmin: Boolean) {
         viewModelScope.launch {
-            repository.ensureChannelExists(currentUserId, displayName, handle)
+            repository.ensureChannelExists(currentUserId, displayName, handle, isVerifiedAdmin)
         }
+    }
+
+    fun deleteVideo(videoId: String) {
+        viewModelScope.launch {
+            repository.deletePublishedVideo(videoId)
+                .onSuccess { _actionMessage.value = "Video eliminado de mitube." }
+                .onFailure { err -> _actionMessage.value = err.localizedMessage ?: "No se pudo eliminar el video." }
+        }
+    }
+
+    fun clearMessage() {
+        _actionMessage.value = null
     }
 }
 
@@ -445,7 +462,9 @@ class StudioViewModel(
 
 class WatchViewModel(
     private val repository: MitubeRepository,
-    private val videoId: String
+    private val videoId: String,
+    val currentUserId: String,
+    val isVerifiedAdmin: Boolean = false
 ) : ViewModel() {
 
     val videoState: StateFlow<UiState<PublishedVideo?>> = repository.observeVideo(videoId)
@@ -456,11 +475,31 @@ class WatchViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
 
+    val commentsState: StateFlow<UiState<List<VideoComment>>> = repository.observeVideoComments(videoId)
+        .map<List<VideoComment>, UiState<List<VideoComment>>> { UiState.Success(it) }
+        .catch { error ->
+            val msg = unwrapFirestoreError(error, "No se pudieron cargar los comentarios.")
+            emit(UiState.Error(msg))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+
     private val _certificateState = MutableStateFlow<UiState<CopyrightCertificate?>?>(null)
     val certificateState: StateFlow<UiState<CopyrightCertificate?>?> = _certificateState.asStateFlow()
 
     private val _likedLocally = MutableStateFlow(false)
     val likedLocally: StateFlow<Boolean> = _likedLocally.asStateFlow()
+
+    private val _commentDraft = MutableStateFlow("")
+    val commentDraft: StateFlow<String> = _commentDraft.asStateFlow()
+
+    private val _isPostingComment = MutableStateFlow(false)
+    val isPostingComment: StateFlow<Boolean> = _isPostingComment.asStateFlow()
+
+    private val _actionMessage = MutableStateFlow<String?>(null)
+    val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
+
+    private val _videoDeleted = MutableStateFlow(false)
+    val videoDeleted: StateFlow<Boolean> = _videoDeleted.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -474,6 +513,51 @@ class WatchViewModel(
         viewModelScope.launch {
             repository.incrementVideoLike(videoId)
         }
+    }
+
+    fun updateCommentDraft(text: String) {
+        _commentDraft.value = text.take(500)
+    }
+
+    fun postComment() {
+        val text = _commentDraft.value.trim()
+        if (text.isEmpty() || _isPostingComment.value) return
+        _isPostingComment.value = true
+        viewModelScope.launch {
+            repository.addVideoComment(videoId, text)
+                .onSuccess {
+                    _commentDraft.value = ""
+                    _actionMessage.value = "Comentario publicado."
+                }
+                .onFailure { err ->
+                    _actionMessage.value = err.localizedMessage ?: "No se pudo publicar el comentario."
+                }
+            _isPostingComment.value = false
+        }
+    }
+
+    fun deleteComment(commentId: String) {
+        viewModelScope.launch {
+            repository.deleteVideoComment(videoId, commentId)
+                .onSuccess { _actionMessage.value = "Comentario eliminado." }
+                .onFailure { err ->
+                    _actionMessage.value = err.localizedMessage ?: "No se pudo eliminar el comentario."
+                }
+        }
+    }
+
+    fun deleteCurrentVideo() {
+        viewModelScope.launch {
+            repository.deletePublishedVideo(videoId)
+                .onSuccess { _videoDeleted.value = true }
+                .onFailure { err ->
+                    _actionMessage.value = err.localizedMessage ?: "No se pudo eliminar el video."
+                }
+        }
+    }
+
+    fun clearActionMessage() {
+        _actionMessage.value = null
     }
 
     fun openCertificate(certificateId: String) {
@@ -498,7 +582,8 @@ class WatchViewModel(
 
 class ChannelViewModel(
     private val repository: MitubeRepository,
-    private val currentUserId: String
+    private val currentUserId: String,
+    val isVerifiedAdmin: Boolean = false
 ) : ViewModel() {
 
     val channelState: StateFlow<UiState<ChannelProfile?>> = repository.observeChannel(currentUserId)
@@ -517,6 +602,20 @@ class ChannelViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
 
+    val allChannelsState: StateFlow<UiState<List<ChannelProfile>>> = if (isVerifiedAdmin) {
+        repository.observeAllChannelsForAdmin()
+            .map<List<ChannelProfile>, UiState<List<ChannelProfile>>> { channels ->
+                UiState.Success(channels.filter { it.userId != currentUserId })
+            }
+            .catch { error ->
+                val msg = unwrapFirestoreError(error, "No se pudieron cargar los canales.")
+                emit(UiState.Error(msg))
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+    } else {
+        MutableStateFlow(UiState.Success(emptyList()))
+    }
+
     private val _actionMessage = MutableStateFlow<String?>(null)
     val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
 
@@ -530,6 +629,23 @@ class ChannelViewModel(
             repository.updateChannelProfile(currentUserId, displayName, handle, bio, defaultLicense)
                 .onSuccess { _actionMessage.value = "Canal actualizado." }
                 .onFailure { err -> _actionMessage.value = err.localizedMessage ?: "Error al actualizar." }
+        }
+    }
+
+    fun toggleCreatorBadge(targetUserId: String, grantBlue: Boolean) {
+        if (!isVerifiedAdmin) return
+        viewModelScope.launch {
+            repository.setCreatorVerifiedBadge(targetUserId, grantBlue)
+                .onSuccess {
+                    _actionMessage.value = if (grantBlue) {
+                        "Insignia azul otorgada al creador y sincronizada en sus videos."
+                    } else {
+                        "Insignia de verificado removida del creador."
+                    }
+                }
+                .onFailure { err ->
+                    _actionMessage.value = err.localizedMessage ?: "No se pudo cambiar la insignia."
+                }
         }
     }
 

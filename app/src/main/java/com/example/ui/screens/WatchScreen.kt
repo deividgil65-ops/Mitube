@@ -21,10 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Lock
@@ -44,7 +46,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -57,12 +63,16 @@ import com.example.auth.findActivity
 import com.example.model.ColorFilterPreset
 import com.example.model.LicenseType
 import com.example.model.UiState
+import com.example.model.VerifiedBadge
 import com.example.model.VideoCategory
 import com.example.model.WatermarkMode
 import com.example.ui.components.CertificateBottomSheet
+import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.Sha256SealChip
 import com.example.ui.components.ShieldBadgePill
+import com.example.ui.components.VerifiedBadgeIcon
 import com.example.ui.components.VideoPlayerSurface
+import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.StudioAmber
 import com.example.ui.theme.StudioObsidian
@@ -81,8 +91,28 @@ fun WatchScreen(
 
     val context = LocalContext.current
     val videoState by viewModel.videoState.collectAsStateWithLifecycle()
+    val commentsState by viewModel.commentsState.collectAsStateWithLifecycle()
+    val commentDraft by viewModel.commentDraft.collectAsStateWithLifecycle()
+    val isPostingComment by viewModel.isPostingComment.collectAsStateWithLifecycle()
+    val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
+    val videoDeleted by viewModel.videoDeleted.collectAsStateWithLifecycle()
     val certState by viewModel.certificateState.collectAsStateWithLifecycle()
     val likedLocally by viewModel.likedLocally.collectAsStateWithLifecycle()
+    var showDeleteVideoDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(videoDeleted) {
+        if (videoDeleted) {
+            Toast.makeText(context, "Video eliminado de mitube", Toast.LENGTH_SHORT).show()
+            onBack()
+        }
+    }
+
+    LaunchedEffect(actionMessage) {
+        if (actionMessage != null) {
+            Toast.makeText(context, actionMessage, Toast.LENGTH_SHORT).show()
+            viewModel.clearActionMessage()
+        }
+    }
 
     // Anti-capture / anti-screen-recording FLAG_SECURE while Watch Theater is open
     DisposableEffect(context) {
@@ -92,6 +122,10 @@ fun WatchScreen(
             window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
+
+    val loadedVideo = (videoState as? UiState.Success)?.data
+    val canDeleteCurrentVideo = loadedVideo != null &&
+        (viewModel.isVerifiedAdmin || loadedVideo.creatorId == viewModel.currentUserId)
 
     Scaffold(
         containerColor = StudioObsidian,
@@ -115,6 +149,20 @@ fun WatchScreen(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Volver"
                         )
+                    }
+                },
+                actions = {
+                    if (canDeleteCurrentVideo) {
+                        IconButton(
+                            onClick = { showDeleteVideoDialog = true },
+                            modifier = Modifier.testTag("watch_delete_video_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Delete,
+                                contentDescription = "Eliminar video",
+                                tint = AlertCrimson
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -218,11 +266,26 @@ fun WatchScreen(
                                     text = video.title,
                                     style = MaterialTheme.typography.headlineSmall
                                 )
-                                Text(
-                                    text = "${video.creatorName} (${video.creatorHandle}) · ${category.label} · ${video.viewsCount} vistas",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = video.creatorName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    VerifiedBadgeIcon(
+                                        badge = VerifiedBadge.fromRaw(video.creatorBadge),
+                                        showLabel = true,
+                                        iconSize = 14.dp
+                                    )
+                                    Text(
+                                        text = "${video.creatorHandle} · ${category.label} · ${video.viewsCount} vistas",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 if (video.description.isNotBlank()) {
                                     Text(
                                         text = video.description,
@@ -337,10 +400,55 @@ fun WatchScreen(
                                 }
                             }
                         }
+
+                        // Comments & Moderation Section
+                        item {
+                            WatchCommentsComposer(
+                                commentsState = commentsState,
+                                draft = commentDraft,
+                                isPosting = isPostingComment,
+                                isVerifiedAdmin = viewModel.isVerifiedAdmin,
+                                isVideoCreator = video.creatorId == viewModel.currentUserId,
+                                onDraftChange = viewModel::updateCommentDraft,
+                                onPostComment = viewModel::postComment
+                            )
+                        }
+
+                        if (commentsState is UiState.Success) {
+                            val comments = (commentsState as UiState.Success).data
+                            items(comments, key = { it.id }) { comment ->
+                                val canDeleteComment = viewModel.isVerifiedAdmin ||
+                                    video.creatorId == viewModel.currentUserId ||
+                                    comment.authorId == viewModel.currentUserId
+                                VideoCommentCard(
+                                    comment = comment,
+                                    videoCreatorId = video.creatorId,
+                                    canDelete = canDeleteComment,
+                                    onDelete = { viewModel.deleteComment(comment.id) }
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (showDeleteVideoDialog && loadedVideo != null) {
+        ConfirmDeleteDialog(
+            title = "¿Eliminar este video?",
+            message = if (viewModel.isVerifiedAdmin && loadedVideo.creatorId != viewModel.currentUserId) {
+                "Como administrador (verificado amarillo), eliminarás \"${loadedVideo.title}\" de ${loadedVideo.creatorName} y todos sus comentarios."
+            } else {
+                "Se eliminará tu video \"${loadedVideo.title}\" del feed de mitube."
+            },
+            confirmLabel = "Eliminar video",
+            onConfirm = {
+                showDeleteVideoDialog = false
+                viewModel.deleteCurrentVideo()
+            },
+            onDismiss = { showDeleteVideoDialog = false }
+        )
     }
 
     val activeCertState = certState

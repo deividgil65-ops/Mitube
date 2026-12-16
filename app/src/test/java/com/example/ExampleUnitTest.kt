@@ -1,16 +1,29 @@
 package com.example
 
-import org.junit.Assert.*
+import com.example.model.SUPER_ADMIN_EMAIL
+import com.example.model.VerifiedBadge
+import com.example.model.isSuperAdminUser
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Example local unit test, which will execute on the development machine (host).
- *
- * See [testing documentation](http://d.android.com/tools/testing).
- */
 class ExampleUnitTest {
   @Test
-  fun addition_isCorrect() {
-    assertEquals(4, 2 + 2)
+  fun superAdminCheck_onlyMatchesVerifiedDeividEmail() {
+    assertTrue(isSuperAdminUser(SUPER_ADMIN_EMAIL, isEmailVerified = true))
+    assertTrue(isSuperAdminUser("DeividGil65@gmail.com", isEmailVerified = true))
+    assertFalse(isSuperAdminUser(SUPER_ADMIN_EMAIL, isEmailVerified = false))
+    assertFalse(isSuperAdminUser("otro@gmail.com", isEmailVerified = true))
+    assertFalse(isSuperAdminUser(null, isEmailVerified = true))
+  }
+
+  @Test
+  fun verifiedBadge_parsesSafeDefaults() {
+    assertEquals(VerifiedBadge.GOLD, VerifiedBadge.fromRaw("GOLD"))
+    assertEquals(VerifiedBadge.BLUE, VerifiedBadge.fromRaw("BLUE"))
+    assertEquals(VerifiedBadge.NONE, VerifiedBadge.fromRaw("NONE"))
+    assertEquals(VerifiedBadge.NONE, VerifiedBadge.fromRaw("UNKNOWN"))
+    assertEquals(VerifiedBadge.NONE, VerifiedBadge.fromRaw(null))
   }
 }

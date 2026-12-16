@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
@@ -36,6 +37,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -43,6 +45,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -60,10 +65,14 @@ import com.example.R
 import com.example.model.LicenseType
 import com.example.model.PublishedVideo
 import com.example.model.UiState
+import com.example.model.VerifiedBadge
 import com.example.model.VideoCategory
+import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.Sha256SealChip
 import com.example.ui.components.ShieldBadgePill
+import com.example.ui.components.VerifiedBadgeIcon
 import com.example.ui.components.formatDurationMs
+import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.StudioAmber
 import com.example.ui.theme.StudioObsidian
@@ -83,6 +92,8 @@ fun FeedScreen(
     val feedState by viewModel.filteredFeedState.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
+    val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
+    var videoToDelete by remember { mutableStateOf<PublishedVideo?>(null) }
 
     LazyColumn(
         modifier = modifier
@@ -93,6 +104,38 @@ fun FeedScreen(
     ) {
         item {
             FeedShieldHeroCard(onOpenStudio = onOpenStudio)
+        }
+
+        if (actionMessage != null) {
+            item {
+                Surface(
+                    color = NeonCyan.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.4f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = actionMessage!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NeonCyan
+                        )
+                        Text(
+                            text = "OK",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = NeonCyan,
+                            modifier = Modifier
+                                .clickable { viewModel.clearMessage() }
+                                .padding(4.dp)
+                        )
+                    }
+                }
+            }
         }
 
         item {
@@ -196,12 +239,28 @@ fun FeedScreen(
                     items(state.data, key = { it.id }) { video ->
                         ProtectedVideoFeedCard(
                             video = video,
+                            showAdminDelete = viewModel.isVerifiedAdmin,
+                            onAdminDelete = { videoToDelete = video },
                             onClick = { onOpenVideo(video.id) }
                         )
                     }
                 }
             }
         }
+    }
+
+    val pendingDelete = videoToDelete
+    if (pendingDelete != null) {
+        ConfirmDeleteDialog(
+            title = "¿Eliminar video como Admin?",
+            message = "Vas a eliminar \"${pendingDelete.title}\" de ${pendingDelete.creatorName} y sus comentarios de mitube.",
+            confirmLabel = "Eliminar",
+            onConfirm = {
+                viewModel.deleteVideo(pendingDelete.id)
+                videoToDelete = null
+            },
+            onDismiss = { videoToDelete = null }
+        )
     }
 }
 
@@ -295,6 +354,8 @@ private fun FeedShieldHeroCard(onOpenStudio: () -> Unit) {
 @Composable
 private fun ProtectedVideoFeedCard(
     video: PublishedVideo,
+    showAdminDelete: Boolean,
+    onAdminDelete: () -> Unit,
     onClick: () -> Unit
 ) {
     val license = LicenseType.fromRaw(video.licenseType)
@@ -417,14 +478,31 @@ private fun ProtectedVideoFeedCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "${video.creatorName} (${video.creatorHandle}) · ${category.label}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = video.creatorName,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        VerifiedBadgeIcon(
+                            badge = VerifiedBadge.fromRaw(video.creatorBadge),
+                            iconSize = 15.dp
+                        )
+                        Text(
+                            text = "${video.creatorHandle} · ${category.label}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
                     Spacer(Modifier.width(8.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -465,7 +543,26 @@ private fun ProtectedVideoFeedCard(
                     }
                 }
 
-                Sha256SealChip(sha256 = video.sha256Seal)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Sha256SealChip(sha256 = video.sha256Seal)
+                    if (showAdminDelete) {
+                        IconButton(
+                            onClick = onAdminDelete,
+                            modifier = Modifier.testTag("admin_delete_video_${video.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Delete,
+                                contentDescription = "Eliminar video (Admin)",
+                                tint = AlertCrimson,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }

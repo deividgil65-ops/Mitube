@@ -55,7 +55,7 @@ jobs:
           fi
 
       - name: Compile Native Android Debug APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: ./gradlew assembleDebug
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v6
@@ -67,4 +67,4 @@ jobs:
           retention-days: 14
 
       - name: Run Unit Tests
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: ./gradlew :app:testDebugUnitTest

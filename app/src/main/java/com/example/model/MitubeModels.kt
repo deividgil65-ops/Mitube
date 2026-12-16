@@ -6,6 +6,22 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
+const val SUPER_ADMIN_EMAIL = "deividgil65@gmail.com"
+
+fun isSuperAdminUser(email: String?, isEmailVerified: Boolean): Boolean =
+    email?.trim()?.equals(SUPER_ADMIN_EMAIL, ignoreCase = true) == true && isEmailVerified
+
+enum class VerifiedBadge(val label: String) {
+    NONE("Sin insignia"),
+    BLUE("Verificado Azul"),
+    GOLD("Verificado Especial");
+
+    companion object {
+        fun fromRaw(raw: String?): VerifiedBadge =
+            entries.firstOrNull { it.name == raw } ?: NONE
+    }
+}
+
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>
@@ -102,6 +118,7 @@ data class ChannelProfile(
     val handle: String = "",
     val bio: String = "",
     val defaultLicense: String = LicenseType.MITUBE_ORIGINAL.name,
+    val verifiedBadge: String = VerifiedBadge.NONE.name,
     val protectedVideosCount: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -139,6 +156,7 @@ data class PublishedVideo(
     val creatorId: String = "",
     val creatorName: String = "",
     val creatorHandle: String = "",
+    val creatorBadge: String = VerifiedBadge.NONE.name,
     val title: String = "",
     val description: String = "",
     val category: String = VideoCategory.CINE.name,
@@ -175,6 +193,19 @@ data class CopyrightCertificate(
     val scanSummary: String = "",
     val downloadLocked: Boolean = true,
     @ServerTimestamp val issuedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class VideoComment(
+    @DocumentId val id: String = "",
+    val videoId: String = "",
+    val authorId: String = "",
+    val authorName: String = "",
+    val authorHandle: String = "",
+    val authorBadge: String = VerifiedBadge.NONE.name,
+    val text: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
 )
 
 data class OriginalityReport(

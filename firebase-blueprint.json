@@ -10,11 +10,12 @@
         "handle": { "type": "string", "description": "Unique creator handle starting with @ (2-35 chars)" },
         "bio": { "type": "string", "description": "Short channel bio (0-240 chars)" },
         "defaultLicense": { "type": "string", "enum": ["MITUBE_ORIGINAL", "CC_BY_NC_ND", "COMMERCIAL_PRO"] },
+        "verifiedBadge": { "type": "string", "enum": ["NONE", "BLUE", "GOLD"], "description": "Creator verification badge controlled exclusively by deividgil65@gmail.com" },
         "protectedVideosCount": { "type": "integer", "description": "Count of published sealed videos" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
       },
-      "required": ["userId", "displayName", "handle", "bio", "defaultLicense", "protectedVideosCount", "createdAt", "updatedAt"]
+      "required": ["userId", "displayName", "handle", "bio", "defaultLicense", "verifiedBadge", "protectedVideosCount", "createdAt", "updatedAt"]
     },
     "StudioProject": {
       "title": "StudioProject",
@@ -56,6 +57,7 @@
         "creatorId": { "type": "string" },
         "creatorName": { "type": "string" },
         "creatorHandle": { "type": "string" },
+        "creatorBadge": { "type": "string", "enum": ["NONE", "BLUE", "GOLD"] },
         "title": { "type": "string" },
         "description": { "type": "string" },
         "category": { "type": "string", "enum": ["CINE", "TUTORIAL", "MUSICA", "ARTE_IA", "TECH", "VLOG"] },
@@ -78,7 +80,7 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "creatorId", "creatorName", "creatorHandle", "title", "description",
+        "creatorId", "creatorName", "creatorHandle", "creatorBadge", "title", "description",
         "category", "visibility", "playbackUri", "durationMs", "colorFilter",
         "watermarkText", "watermarkMode", "watermarkOpacity", "licenseType",
         "downloadLocked", "sha256Seal", "certificateId", "originalityScore",
@@ -105,6 +107,23 @@
         "videoId", "creatorId", "creatorName", "videoTitle", "sha256Seal",
         "licenseType", "originalityScore", "scanSummary", "downloadLocked", "issuedAt"
       ]
+    },
+    "VideoComment": {
+      "title": "VideoComment",
+      "description": "User comment on a published video, moderatable by the video creator and the yellow-verified superAdmin.",
+      "type": "object",
+      "properties": {
+        "videoId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorHandle": { "type": "string" },
+        "authorBadge": { "type": "string", "enum": ["NONE", "BLUE", "GOLD"] },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "videoId", "authorId", "authorName", "authorHandle", "authorBadge", "text", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -119,6 +138,10 @@
     "/videos/{videoId}": {
       "schema": { "$ref": "#/entities/PublishedVideo" },
       "description": "Published mitube feed videos with copyright seal and download lock."
+    },
+    "/videos/{videoId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/VideoComment" },
+      "description": "Comments on a video. Deletable by author, video creator, or deividgil65@gmail.com."
     },
     "/certificates/{certificateId}": {
       "schema": { "$ref": "#/entities/CopyrightCertificate" },

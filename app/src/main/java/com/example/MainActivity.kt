@@ -74,6 +74,7 @@ import com.example.ai.OriginalityScannerService
 import com.example.auth.signOutUser
 import com.example.data.MitubeRepository
 import com.example.firebase.configureAppCheck
+import com.example.model.isSuperAdminUser
 import com.example.ui.components.ShieldBadgePill
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChannelScreen
@@ -170,13 +171,15 @@ fun MitubeAuthenticatedShell(
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val navController = rememberNavController()
 
+    val isVerifiedAdmin = isSuperAdminUser(user.email, user.isEmailVerified)
+
     val feedViewModel: FeedViewModel = viewModel(
         key = "feed_$uid",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
                 val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
-                FeedViewModel(MitubeRepository(db), uid)
+                FeedViewModel(MitubeRepository(db), uid, isVerifiedAdmin)
             }
         }
     )
@@ -198,16 +201,16 @@ fun MitubeAuthenticatedShell(
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
                 val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
-                ChannelViewModel(MitubeRepository(db), uid)
+                ChannelViewModel(MitubeRepository(db), uid, isVerifiedAdmin)
             }
         }
     )
 
-    LaunchedEffect(uid) {
+    LaunchedEffect(uid, isVerifiedAdmin) {
         val defaultName = user.displayName?.takeIf { it.isNotBlank() } ?: "Creador mitube"
         val emailPrefix = user.email?.substringBefore("@")?.replace(Regex("[^a-zA-Z0-9_]"), "")
         val defaultHandle = "@${emailPrefix?.takeIf { it.isNotBlank() } ?: uid.take(8)}"
-        feedViewModel.ensureChannel(defaultName, defaultHandle)
+        feedViewModel.ensureChannel(defaultName, defaultHandle, isVerifiedAdmin)
     }
 
     val tabs = remember {
@@ -412,7 +415,7 @@ fun MitubeAuthenticatedShell(
                                     initializer {
                                         val app = checkNotNull(this[APPLICATION_KEY])
                                         val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
-                                        WatchViewModel(MitubeRepository(db), videoId)
+                                        WatchViewModel(MitubeRepository(db), videoId, uid, isVerifiedAdmin)
                                     }
                                 }
                             )

@@ -57,9 +57,11 @@ import com.example.model.ChannelProfile
 import com.example.model.LicenseType
 import com.example.model.PublishedVideo
 import com.example.model.UiState
+import com.example.model.VerifiedBadge
 import com.example.model.VideoVisibility
 import com.example.ui.components.Sha256SealChip
 import com.example.ui.components.ShieldBadgePill
+import com.example.ui.components.VerifiedBadgeIcon
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.StudioAmber
@@ -78,9 +80,11 @@ fun ChannelScreen(
 ) {
     val channelState by viewModel.channelState.collectAsStateWithLifecycle()
     val myVideosState by viewModel.myVideosState.collectAsStateWithLifecycle()
+    val allChannelsState by viewModel.allChannelsState.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
 
     var showEditDialog by remember { mutableStateOf(false) }
+    var adminSearchQuery by remember { mutableStateOf("") }
 
     val channel = (channelState as? UiState.Success)?.data
     val myVideos = (myVideosState as? UiState.Success)?.data.orEmpty()
@@ -129,6 +133,32 @@ fun ChannelScreen(
                                 .padding(4.dp)
                         )
                     }
+                }
+            }
+        }
+
+        if (viewModel.isVerifiedAdmin) {
+            item {
+                AdminBadgeManagerHeader(
+                    searchQuery = adminSearchQuery,
+                    onSearchChange = { adminSearchQuery = it },
+                    channelsState = allChannelsState
+                )
+            }
+            if (allChannelsState is UiState.Success) {
+                val query = adminSearchQuery.trim().lowercase()
+                val creators = (allChannelsState as UiState.Success<List<ChannelProfile>>).data.filter { creator ->
+                    query.isBlank() ||
+                        creator.displayName.lowercase().contains(query) ||
+                        creator.handle.lowercase().contains(query)
+                }
+                items(creators, key = { "admin_${it.userId}" }) { creator ->
+                    AdminCreatorBadgeRow(
+                        creator = creator,
+                        onToggleBlueBadge = { grantBlue ->
+                            viewModel.toggleCreatorBadge(creator.userId, grantBlue)
+                        }
+                    )
                 }
             }
         }
@@ -265,13 +295,13 @@ private fun ChannelHeaderCard(
                             text = channel?.displayName ?: "Canal mitube",
                             style = MaterialTheme.typography.titleLarge,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
-                        Icon(
-                            imageVector = Icons.Filled.Verified,
-                            contentDescription = "Creador verificado",
-                            tint = NeonCyan,
-                            modifier = Modifier.size(18.dp)
+                        VerifiedBadgeIcon(
+                            badge = VerifiedBadge.fromRaw(channel?.verifiedBadge),
+                            showLabel = true,
+                            iconSize = 16.dp
                         )
                     }
                     Text(

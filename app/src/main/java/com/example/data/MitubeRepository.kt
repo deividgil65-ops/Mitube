@@ -7,9 +7,13 @@ import com.example.model.CopyrightCertificate
 import com.example.model.LicenseType
 import com.example.model.ProjectStatus
 import com.example.model.PublishedVideo
+import com.example.model.SUPER_ADMIN_EMAIL
 import com.example.model.StudioProject
+import com.example.model.VerifiedBadge
 import com.example.model.VideoCategory
+import com.example.model.VideoComment
 import com.example.model.VideoVisibility
+import com.example.model.isSuperAdminUser
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -76,7 +80,8 @@ class MitubeRepository(
     suspend fun ensureChannelExists(
         userId: String,
         displayName: String,
-        handle: String
+        handle: String,
+        isVerifiedAdminEmail: Boolean = false
     ): Result<ChannelProfile> {
         val path = "channels/$userId"
         return try {
@@ -86,19 +91,34 @@ class MitubeRepository(
             val existingSnap = docRef.get().await()
             if (existingSnap.exists()) {
                 val existing = existingSnap.toObject(ChannelProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                if (existing != null) return Result.success(existing)
+                if (existing != null) {
+                    if (isVerifiedAdminEmail && existing.verifiedBadge != VerifiedBadge.GOLD.name) {
+                        runCatching {
+                            docRef.update(
+                                mapOf(
+                                    "verifiedBadge" to VerifiedBadge.GOLD.name,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            ).await()
+                        }
+                        return Result.success(existing.copy(verifiedBadge = VerifiedBadge.GOLD.name))
+                    }
+                    return Result.success(existing)
+                }
             }
 
             val cleanName = displayName.trim().ifBlank { "Creador mitube" }.take(60)
             val rawHandle = handle.trim().let { if (it.startsWith("@")) it else "@$it" }.replace(" ", "")
             val cleanHandle = rawHandle.ifBlank { "@creador" }.take(35).let { if (it.length < 2) "@creador" else it }
+            val initialBadge = if (isVerifiedAdminEmail) VerifiedBadge.GOLD.name else VerifiedBadge.NONE.name
 
             val payload = mapOf(
                 "userId" to uid,
                 "displayName" to cleanName,
                 "handle" to cleanHandle,
-                "bio" to "Creador verificado en mitube con protección SHA-256.",
+                "bio" to "Creador en mitube con protección SHA-256.",
                 "defaultLicense" to LicenseType.MITUBE_ORIGINAL.name,
+                "verifiedBadge" to initialBadge,
                 "protectedVideosCount" to 0L,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -111,8 +131,9 @@ class MitubeRepository(
                     userId = uid,
                     displayName = cleanName,
                     handle = cleanHandle,
-                    bio = "Creador verificado en mitube con protección SHA-256.",
+                    bio = "Creador en mitube con protección SHA-256.",
                     defaultLicense = LicenseType.MITUBE_ORIGINAL.name,
+                    verifiedBadge = initialBadge,
                     protectedVideosCount = 0L
                 )
             Result.success(created)
@@ -150,6 +171,103 @@ class MitubeRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeAllChannelsForAdmin(): Flow<List<ChannelProfile>> = flow {
+        val uid = requireUserId()
+        val user = auth.currentUser
+        check(isSuperAdminUser(user?.email, user?.isEmailVerified == true)) {
+            "Solo $SUPER_ADMIN_EMAIL puede listar canales para insignias."
+        }
+        val path = "channels"
+        emitAll(
+            db.collection("channels")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(ChannelProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedBy { it.displayName.lowercase() }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun setCreatorVerifiedBadge(
+        targetUserId: String,
+        grantBlue: Boolean
+    ): Result<Unit> {
+        val cleanTargetId = sanitizeId(targetUserId)
+        val path = "channels/$cleanTargetId"
+        return try {
+            val uid = requireUserId()
+            val user = auth.currentUser
+            check(isSuperAdminUser(user?.email, user?.isEmailVerified == true)) {
+                "Solo $SUPER_ADMIN_EMAIL puede asignar insignias de verificado."
+            }
+            check(cleanTargetId != uid) {
+                "La cuenta principal conserva su insignia especial amarilla."
+            }
+            val newBadge = if (grantBlue) VerifiedBadge.BLUE.name else VerifiedBadge.NONE.name
+
+            val videosSnap = db.collection("videos")
+                .whereEqualTo("creatorId", cleanTargetId)
+                .get()
+                .await()
+
+            val targetChannelRef = db.collection("channels").document(cleanTargetId)
+            val videoRefs = videosSnap.documents.map { it.reference }
+            val firstChunk = videoRefs.take(450)
+            val remainingChunks = videoRefs.drop(450).chunked(450)
+
+            val firstBatch = db.batch()
+            firstBatch.update(
+                targetChannelRef,
+                mapOf(
+                    "verifiedBadge" to newBadge,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            firstChunk.forEach { videoRef ->
+                firstBatch.update(
+                    videoRef,
+                    mapOf(
+                        "creatorBadge" to newBadge,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            firstBatch.commit().await()
+
+            remainingChunks.forEach { chunk ->
+                val overflowBatch = db.batch()
+                chunk.forEach { videoRef ->
+                    overflowBatch.update(
+                        videoRef,
+                        mapOf(
+                            "creatorBadge" to newBadge,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                overflowBatch.commit().await()
+            }
+
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -424,10 +542,18 @@ class MitubeRepository(
                 "issuedAt" to FieldValue.serverTimestamp()
             )
 
+            val currentUser = auth.currentUser
+            val resolvedBadge = when {
+                isSuperAdminUser(currentUser?.email, currentUser?.isEmailVerified == true) -> VerifiedBadge.GOLD.name
+                channel.verifiedBadge == VerifiedBadge.BLUE.name || channel.verifiedBadge == VerifiedBadge.GOLD.name -> channel.verifiedBadge
+                else -> VerifiedBadge.NONE.name
+            }
+
             val videoPayload = mapOf(
                 "creatorId" to uid,
                 "creatorName" to cleanCreatorName,
                 "creatorHandle" to cleanHandle,
+                "creatorBadge" to resolvedBadge,
                 "title" to cleanTitle,
                 "description" to cleanDesc,
                 "category" to VideoCategory.fromRaw(project.category).name,
@@ -485,6 +611,7 @@ class MitubeRepository(
                     creatorId = uid,
                     creatorName = cleanCreatorName,
                     creatorHandle = cleanHandle,
+                    creatorBadge = resolvedBadge,
                     title = cleanTitle,
                     description = cleanDesc,
                     category = VideoCategory.fromRaw(project.category).name,
@@ -552,12 +679,112 @@ class MitubeRepository(
         }
     }
 
+    fun observeVideoComments(videoId: String): Flow<List<VideoComment>> = flow {
+        val uid = requireUserId()
+        val cleanVideoId = sanitizeId(videoId)
+        val path = "videos/$cleanVideoId/comments"
+        emitAll(
+            db.collection("videos").document(cleanVideoId).collection("comments")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(VideoComment::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun addVideoComment(videoId: String, text: String): Result<Unit> {
+        val cleanVideoId = sanitizeId(videoId)
+        val commentId = sanitizeId("cmt_${UUID.randomUUID().toString().replace("-", "").take(16)}")
+        val path = "videos/$cleanVideoId/comments/$commentId"
+        return try {
+            val uid = requireUserId()
+            val cleanText = text.trim().take(500)
+            require(cleanText.isNotEmpty()) { "Escribe un comentario antes de publicar." }
+
+            val channelSnap = db.collection("channels").document(uid).get().await()
+            val channel = if (channelSnap.exists()) {
+                channelSnap.toObject(ChannelProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            } else null
+
+            val user = auth.currentUser
+            val isAdmin = isSuperAdminUser(user?.email, user?.isEmailVerified == true)
+            val authorName = (channel?.displayName ?: user?.displayName ?: "Creador mitube")
+                .trim().ifBlank { "Creador mitube" }.take(60)
+            val rawHandle = (channel?.handle ?: user?.email?.substringBefore("@") ?: "creador")
+                .trim().let { if (it.startsWith("@")) it else "@$it" }.replace(" ", "")
+            val authorHandle = rawHandle.take(35).let { if (it.length < 2) "@creador" else it }
+            val resolvedBadge = when {
+                isAdmin -> VerifiedBadge.GOLD.name
+                channel?.verifiedBadge == VerifiedBadge.BLUE.name || channel?.verifiedBadge == VerifiedBadge.GOLD.name -> channel.verifiedBadge
+                else -> VerifiedBadge.NONE.name
+            }
+
+            val payload = mapOf(
+                "videoId" to cleanVideoId,
+                "authorId" to uid,
+                "authorName" to authorName,
+                "authorHandle" to authorHandle,
+                "authorBadge" to resolvedBadge,
+                "text" to cleanText,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("videos").document(cleanVideoId)
+                .collection("comments").document(commentId)
+                .set(payload)
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteVideoComment(videoId: String, commentId: String): Result<Unit> {
+        val cleanVideoId = sanitizeId(videoId)
+        val cleanCommentId = sanitizeId(commentId)
+        val path = "videos/$cleanVideoId/comments/$cleanCommentId"
+        return try {
+            requireUserId()
+            db.collection("videos").document(cleanVideoId)
+                .collection("comments").document(cleanCommentId)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun deletePublishedVideo(videoId: String): Result<Unit> {
         val cleanId = sanitizeId(videoId)
         val path = "videos/$cleanId"
         return try {
             requireUserId()
-            db.collection("videos").document(cleanId).delete().await()
+            val videoRef = db.collection("videos").document(cleanId)
+            val commentsSnap = runCatching { videoRef.collection("comments").get().await() }.getOrNull()
+            commentsSnap?.documents?.chunked(450)?.forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { doc -> batch.delete(doc.reference) }
+                runCatching { batch.commit().await() }
+            }
+            videoRef.delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
